@@ -1,0 +1,39 @@
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: [zero-hour.apk, update.json, .github/workflows/release.yml]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # Public fingerprint of the Zero Hour signing key. Nothing signed with another key gets released.
+      CERT: b7401ec57af901e414971275c52f07242b1fe087542c4e7c2864fe46560669b6
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the app and publish it
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          code=$(jq -er .versionCode update.json); name=$(jq -er .versionName update.json)
+          [[ $code =~ ^[0-9]+$ && $name =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::bad version in update.json"; exit 1; }
+          [ "$(jq -r .file update.json)" = zero-hour.apk ]
+          [ "$(sha256sum zero-hour.apk | cut -d' ' -f1)" = "$(jq -r .sha256 update.json)" ] || { echo "::error::checksum does not match"; exit 1; }
+          [ "$(stat -c %s zero-hour.apk)" = "$(jq -r .size update.json)" ]
+          certs=$("${BT}apksigner" verify --print-certs zero-hour.apk)
+          grep -q "certificate SHA-256 digest: $CERT" <<<"$certs" || { echo "::error::signed with the wrong key"; exit 1; }
+          badging=$("${BT}aapt2" dump badging zero-hour.apk)
+          grep -q "^package: name='com.ghostmann.zerohour' versionCode='$code' versionName='$name'" <<<"$badging" || { echo "::error::app and update.json disagree"; exit 1; }
+          if gh release download --pattern update.json --output last.json 2>err.txt; then last=$(jq -er .versionCode last.json)
+          elif grep -qi "not found" err.txt; then last=0
+          else cat err.txt; exit 1; fi
+          if [ "$code" -eq "$last" ]; then echo "Version $name is already released."; exit 0; fi
+          [ "$code" -gt "$last" ] || { echo "::error::version code $code is older than the released $last"; exit 1; }
+          jq -r .notes update.json > notes.txt
+          gh release create "v$name" zero-hour.apk update.json --target "$GITHUB_SHA" --title "Zero Hour $name" --notes-file notes.txt --latest
