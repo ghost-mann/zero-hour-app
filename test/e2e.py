@@ -111,12 +111,14 @@ def boot():
 def installs():
     for p in (APP, A, B, LOOK): adb('uninstall', p, ok=True)
     for f in (f'{o.probes}/probe-look.apk', f'{o.probes}/probe-a.apk', f'{o.probes}/probe-b.apk', o.old or o.apk): adb('install', f, t=180)
-    sh('logcat -G 8M', ok=True); sh(f'cmd statusbar add-tile {APP}/.DarkTile'); home(); press('^Choose apps$', '^Everything is online$', 90)
+    sh('logcat -G 16M', ok=True); sh(f'cmd statusbar add-tile {APP}/.DarkTile'); home(); press('^Choose apps$', '^Everything is online$', 90)
 def online_first(): expect(A, ON, 5); expect(B, ON, 3)
 def blocks_the_chosen(): pick('Probe A'); go(); expect(A, OFF)
 def leaves_the_rest(): expect(B, ON)
 def survives_update():
-    adb('install', '-r', o.apk, t=180); assert until(dark, 40), 'not dark after the update'; expect(A, OFF); expect(B, ON)
+    adb('install', '-r', o.apk, t=180)
+    # Android stops the app to replace it, so apps are online for about a second. That is why the app won't update itself while dark.
+    time.sleep(5); assert until(dark, 40), 'not dark after the update'; expect(A, OFF); expect(B, ON)
     home(); assert see('^1 app dark$')
 def timer_runs():
     home(); a, t = clock(), time.time(); time.sleep(5); b = clock(); gone = time.time() - t; shot('dark')
@@ -131,7 +133,12 @@ def survives_being_killed():
     home(); b = clock(); assert a <= b < a + 150, f'timer went from {a} to {b}'
 def comes_back(): back(); expect(A, ON, 5); expect(B, ON, 3); n = times(); assert n == 1, f'history holds {n} stretches, not 1'
 def press_tile():
-    sh('cmd statusbar expand-settings'); time.sleep(1.5); tap('^Zero Hour'); shot('tile')
+    sh('cmd statusbar expand-settings'); time.sleep(1.5)
+    w = int(re.findall(r'(\d+)x\d+', sh('wm size'))[-1])
+    for i in range(5): # it may open on a later page
+        if see('^Zero Hour', 3): break
+        sh(f'input swipe {w // 5} 700 {w * 4 // 5} 700 200'); time.sleep(1)
+    tap('^Zero Hour'); shot('tile')
 def shut_panel(): sh('cmd statusbar collapse'); time.sleep(1)
 def cuts_a_running_download():
     id = probe(A, stream=True); lines = lambda: len(re.findall(re.escape(f'{A} {id}') + ' line', log()))
@@ -157,10 +164,12 @@ def monkey():
 def fresh():
     sh(f'pm clear {APP}'); home(); press('^Choose apps$', '^Everything is online$', 60); pick('Probe A'); go(); expect(A, OFF)
 def survives_a_reboot():
-    home(); clock(); time.sleep(62); adb('reboot'); time.sleep(8); boot(); assert until(dark, 120, 2), 'not dark after a reboot'; time.sleep(3); expect(A, OFF)
+    home(); clock(); time.sleep(62); adb('reboot'); time.sleep(8); boot(); sh('logcat -G 16M', ok=True); assert until(dark, 120, 2), 'not dark after a reboot'; time.sleep(3); expect(A, OFF)
     sh('input keyevent 82'); home(); assert see('^1 app dark$', 60); assert clock() > 60, 'the timer started over'
 def outage_is_not_counted():
-    sh(f'am force-stop {APP}'); time.sleep(165); home(); assert until(dark, 30), 'did not go dark again'
+    # Disabled, because Android may bring back an app that was only stopped, and then there is no outage.
+    sh(f'pm disable-user --user 0 {APP}'); time.sleep(3); assert not dark(), 'could not stop the app'; time.sleep(162)
+    sh(f'pm enable {APP}'); time.sleep(2); home(); assert until(dark, 30), 'did not go dark again'
     c = clock(); assert c < 60, f'time when nothing was blocked was counted: the timer says {c} s'; n = times(); assert n == 2, f'history holds {n} stretches, not 2'
 def no_crashes():
     c = sh('logcat -d -b crash', ok=True); bad = [b for b in c.split('FATAL EXCEPTION')[1:] if APP in b and 'shell-induced crash' not in b]
@@ -182,7 +191,7 @@ for f in plan + [no_crashes]:
     except Exception as e:
         r = f'FAIL  {e}'; failed.append(f.__name__); shot('fail-' + f.__name__)
         if not isinstance(e, AssertionError): traceback.print_exc()
-        open(f'{o.shots}/{API}-fail-{f.__name__}.txt', 'w').write(sh('date; cat /proc/uptime; logcat -d -t 4000', ok=True))
+        open(f'{o.shots}/{API}-fail-{f.__name__}.txt', 'w').write(sh(f'date; cat /proc/uptime; logcat -d; dumpsys notification --noredact | grep -A25 {APP}', ok=True))
     print(f'{f.__name__.replace("_", " "):26}{time.time() - t:5.0f} s  {r}', flush=True)
     if failed and f in (installs, online_first): break
 print(f'{len(failed)} failed: {", ".join(failed)}' if failed else 'All passed'); sys.exit(bool(failed))
