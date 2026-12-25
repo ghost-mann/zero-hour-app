@@ -3,6 +3,6 @@
  "versionName": "1.1.0",
  "notes": "Faster: the switch answers at once. New: a timer while you're dark, and a history of your time dark. Blocking now holds even if Android kills the app. The Control Center switch matches the app icon.",
  "file": "zero-hour.apk",
- "size": 20884104,
- "sha256": "3ec42f2e18dabfd1c321b92d08bea88be995d427e7a9c39c21de3c372a0775e3"
+ "size": 20883904,
+ "sha256": "6bc860c28cc6c4e00493ebb9e8ab23489312869f8117c6015ea6aede9ea9ca45"
 }

@@ -26,7 +26,7 @@ public class Probe extends Activity {
       Log.i("ZHPROBE", tag + " " + id + " stream over");
     }).start();
     else new Thread(() -> {
-      String[] r = new String[3];
+      String[] r = { "no", "no", "no" }; // "no" also when still waiting at the end
       Thread[] all = {
         new Thread(() -> r[0] = go(() -> { try (Socket s = new Socket()) {
           s.connect(new InetSocketAddress("10.0.2.2", port), 4000); s.setSoTimeout(4000);

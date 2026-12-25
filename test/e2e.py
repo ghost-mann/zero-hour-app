@@ -55,6 +55,12 @@ def tap(p, t=25):
     n = see(p, t)
     if not n: raise AssertionError(f'"{p}" is not on screen. There is: {[n.text or n.desc for n in screen() if n.text or n.desc][:25]}')
     n.tap(); return n
+def press(p, then, t=25):
+    """Taps p until `then` shows. A busy phone can drop a tap; p is only tapped again if it is still there."""
+    for i in range(4):
+        if (n := see(p, t if i == 0 else 2)): n.tap()
+        if see(then, 10): return
+    raise AssertionError(f'tapped "{p}" but "{then}" never came. There is: {[n.text or n.desc for n in screen() if n.text or n.desc][:25]}')
 def shot(n): open(f'{o.shots}/{API}-{n}.png', 'wb').write(adb('exec-out', 'screencap', '-p', raw=True, ok=True))
 def home(): sh(f'am start -n {APP}/.MainActivity'); time.sleep(1.5)
 def log(tag='ZHPROBE'): return sh(f'logcat -d -v raw -s {tag}:I', ok=True)
@@ -73,26 +79,28 @@ def expect(pkg, want, tries=1):
         if got == want: return
         time.sleep(1)
     raise AssertionError(f'{pkg[-1].upper()}: expected {want}, got {got}')
-def dark(): return bool(re.search(r'VPN.{0,40}CONNECTED.{0,60}' + re.escape(APP), sh('dumpsys connectivity', ok=True)))
+def dark():
+    # Android 8 to 11 write "ni{[type: VPN[], state: CONNECTED/", later ones "ni{VPN CONNECTED". No other VPN is installed here.
+    return bool(re.search(r'ni\{(VPN CONNECTED|\[type: VPN\[[^\]]*\], state: CONNECTED)', sh('dumpsys connectivity', ok=True)))
 def pick(name):
     home(); tap('Find an app')
     if not see('^Probe$', 1): sh('input text Probe'); time.sleep(1)
     sh('input keyevent 111'); tap(rf'^{name}, '); time.sleep(1.5)
 def go():
-    home(); tap(r'^Go dark')
+    home(); press(r'^Go dark', r'^Continue$|permission_allow_button|^android:id/button1$|\d+ apps? dark|Every app is dark')
     def step():
         for n in screen():
             if n.text == 'Continue' or n.id.endswith('permission_allow_button') or n.id == 'android:id/button1': n.tap(); time.sleep(1); return
         return dark()
     assert until(step, 60), 'never went dark'
     assert see(r'\d+ apps? dark|Every app is dark'), 'the screen does not say dark'
-def back(): home(); tap('^Come back online$'); assert see('^Everything is online$'), 'the screen does not say online'; assert until(lambda: not dark()), 'the VPN is still up'
+def back(): home(); press('^Come back online$', '^Everything is online$'); assert until(lambda: not dark()), 'the VPN is still up'
 def clock():
     n = until(lambda: next((n for n in screen() if re.fullmatch(r'(\d+ d )?\d+:\d\d:\d\d', n.text)), None), 25); assert n, 'no timer on screen'
     p = [int(x) for x in re.findall(r'\d+', n.text)]; return p[-3] * 3600 + p[-2] * 60 + p[-1]
 def times():
     """Opens History and reads how many stretches it holds."""
-    home(); tap('^Time dark$'); assert see('^Today$|Go dark once'), 'history did not open'
+    home(); press('^Time dark$', '^Today$|Go dark once')
     sh('input swipe 300 1200 300 300 300'); time.sleep(1); l = [n.text for n in screen()]; shot('history'); sh('input keyevent 4'); time.sleep(1)
     return int(l[l.index('Times you went dark') + 1]) if 'Times you went dark' in l else 0
 def boot():
@@ -103,7 +111,7 @@ def boot():
 def installs():
     for p in (APP, A, B, LOOK): adb('uninstall', p, ok=True)
     for f in (f'{o.probes}/probe-look.apk', f'{o.probes}/probe-a.apk', f'{o.probes}/probe-b.apk', o.old or o.apk): adb('install', f, t=180)
-    sh('logcat -G 8M', ok=True); sh(f'cmd statusbar add-tile {APP}/.DarkTile'); home(); tap('^Choose apps$', 90); assert see('Everything is online')
+    sh('logcat -G 8M', ok=True); sh(f'cmd statusbar add-tile {APP}/.DarkTile'); home(); press('^Choose apps$', '^Everything is online$', 90)
 def online_first(): expect(A, ON, 5); expect(B, ON, 3)
 def blocks_the_chosen(): pick('Probe A'); go(); expect(A, OFF)
 def leaves_the_rest(): expect(B, ON)
@@ -142,24 +150,25 @@ def fits_a_small_phone():
         sh('wm size 720x1280; wm density 320; settings put system font_scale 1.3'); time.sleep(3); home()
         for word in ('History', 'Settings', 'Go dark', 'Choose all'):
             n = see(f'^{word}$'); assert n, f'{word} is missing'; assert 0 <= n.box[0] < n.box[2] <= 720 and n.box[3] <= 1280 and n.box[3] - n.box[1] > 20, f'{word} is cut off: {n.box}'
-        shot('small'); go(); shot('small-dark'); tap('^Settings$'); assert see('^Colour$'); shot('small-settings'); sh('input keyevent 4'); time.sleep(1); back()
+        shot('small'); go(); shot('small-dark'); press('^Settings$', '^Colour$'); shot('small-settings'); sh('input keyevent 4'); time.sleep(1); back()
     finally: sh('wm size reset; wm density reset; settings put system font_scale 1.0'); time.sleep(3)
 def monkey():
     sh(f'monkey -p {APP} --pct-syskeys 0 --pct-appswitch 5 --throttle 15 -s 42 1500', t=200, ok=True); sh('settings put system accelerometer_rotation 0; settings put system user_rotation 0'); sh('cmd statusbar collapse')
 def fresh():
-    sh(f'pm clear {APP}'); home(); tap('^Choose apps$', 60); pick('Probe A'); go(); expect(A, OFF)
+    sh(f'pm clear {APP}'); home(); press('^Choose apps$', '^Everything is online$', 60); pick('Probe A'); go(); expect(A, OFF)
 def survives_a_reboot():
     home(); clock(); time.sleep(62); adb('reboot'); time.sleep(8); boot(); assert until(dark, 120, 2), 'not dark after a reboot'; time.sleep(3); expect(A, OFF)
     sh('input keyevent 82'); home(); assert see('^1 app dark$', 60); assert clock() > 60, 'the timer started over'
 def outage_is_not_counted():
     sh(f'am force-stop {APP}'); time.sleep(165); home(); assert until(dark, 30), 'did not go dark again'
-    assert clock() < 60, 'time when nothing was blocked was counted'; n = times(); assert n == 2, f'history holds {n} stretches, not 2'
+    c = clock(); assert c < 60, f'time when nothing was blocked was counted: the timer says {c} s'; n = times(); assert n == 2, f'history holds {n} stretches, not 2'
 def no_crashes():
     c = sh('logcat -d -b crash', ok=True); bad = [b for b in c.split('FATAL EXCEPTION')[1:] if APP in b and 'shell-induced crash' not in b]
     bad += [l for l in re.findall(r'crashed while dark\n.*', sh('logcat -d -v raw -s ZeroHour:E', ok=True)) if 'shell-induced' not in l]
     assert not bad, bad[0][:900]; assert f'ANR in {APP}' not in sh('logcat -d -s ActivityManager:E', ok=True), 'the app froze'
 
 boot(); assert adb('shell', 'getprop ro.kernel.qemu').strip() == '1' or 'emulator' in adb('get-serialno'), 'only runs on an emulator'
+if float(sh('cat /proc/uptime').split()[0]) < 240: time.sleep(40) # a phone that has just booted is still busy
 API = sh('getprop ro.build.version.sdk').strip(); print(f'Android {sh("getprop ro.build.version.release").strip()} (API {API})')
 sh('wm size reset; wm density reset; settings put system font_scale 1.0', ok=True)
 sh('for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done; settings put global hide_error_dialogs 1; settings put secure show_ime_with_hard_keyboard 0; svc power stayon true; input keyevent 82', ok=True); sh('logcat -c; logcat -b crash -c', ok=True)
@@ -173,6 +182,7 @@ for f in plan + [no_crashes]:
     except Exception as e:
         r = f'FAIL  {e}'; failed.append(f.__name__); shot('fail-' + f.__name__)
         if not isinstance(e, AssertionError): traceback.print_exc()
+        open(f'{o.shots}/{API}-fail-{f.__name__}.txt', 'w').write(sh('date; cat /proc/uptime; logcat -d -t 4000', ok=True))
     print(f'{f.__name__.replace("_", " "):26}{time.time() - t:5.0f} s  {r}', flush=True)
     if failed and f in (installs, online_first): break
 print(f'{len(failed)} failed: {", ".join(failed)}' if failed else 'All passed'); sys.exit(bool(failed))
