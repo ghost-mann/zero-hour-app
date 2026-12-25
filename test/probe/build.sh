@@ -1,7 +1,7 @@
 #!/bin/bash
 # build.sh OUTDIR: "Probe A" and "Probe B" (identical) and the screen reader "look", signed with a throwaway key
 set -euo pipefail
-cd "$(dirname "$0")"; out=$(realpath -m "$1"); mkdir -p "$out"; w=$(mktemp -d)
+out=$(realpath -m "$1"); mkdir -p "$out"; cd "$(dirname "$0")"; w=$(mktemp -d)
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}; bt=$(ls -d "$sdk"/build-tools/3[4-6].*/ | sort -V | tail -1); jar=$(ls "$sdk"/platforms/android-3[4-6]/android.jar | sort -V | tail -1)
 javac --release 11 -nowarn -cp "$jar" -d "$w/c" Probe.java Look.java
 "${bt}d8" --release --min-api 26 --lib "$jar" --output "$w" $(find "$w/c" -name '*.class')
