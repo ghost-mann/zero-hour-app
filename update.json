@@ -1,8 +1,8 @@
 {
- "versionCode": 4,
- "versionName": "1.1.1",
- "notes": "The Update button now opens your phone's normal installer. You can also download updates in your browser.",
+ "versionCode": 5,
+ "versionName": "1.2.0",
+ "notes": "A new icon: Eclipse. The Control Center switch and the big button match it.",
  "file": "zero-hour.apk",
- "size": 20884912,
- "sha256": "94786a791af3b7f5f86169ecd836606e850899d0cfc6381b06c50460efc9ac2e"
+ "size": 20887084,
+ "sha256": "364bd291045251c00f5b0fc32ec8e8ec6d561215abb3bc01e772c60e89a8171e"
 }
