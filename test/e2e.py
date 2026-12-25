@@ -164,7 +164,11 @@ def monkey():
 def fresh():
     sh(f'pm clear {APP}'); home(); press('^Choose apps$', '^Everything is online$', 60); pick('Probe A'); go(); expect(A, OFF)
 def survives_a_reboot():
-    home(); clock(); time.sleep(62); adb('reboot'); time.sleep(8); boot(); sh('logcat -G 16M', ok=True); assert until(dark, 120, 2), 'not dark after a reboot'; time.sleep(3); expect(A, OFF)
+    home(); clock(); time.sleep(62)
+    # The way the power menu does it. `adb reboot` is more like pulling the battery: Android 14 can then forget the VPN permission
+    # if it was only just given, because it saves it late. The app says so with a notification when that happens.
+    sh('svc power reboot', ok=True, t=20); time.sleep(12); boot(); assert float(sh('cat /proc/uptime').split()[0]) < 200, 'the phone never restarted'
+    sh('logcat -G 16M', ok=True); assert until(dark, 120, 2), 'not dark after a reboot'; time.sleep(3); expect(A, OFF)
     sh('input keyevent 82'); home(); assert see('^1 app dark$', 60); assert clock() > 60, 'the timer started over'
 def outage_is_not_counted():
     # Disabled, because Android may bring back an app that was only stopped, and then there is no outage.
