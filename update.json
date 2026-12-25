@@ -1,8 +1,8 @@
 {
- "versionCode": 3,
- "versionName": "1.1.0",
- "notes": "Faster: the switch answers at once. New: a timer while you're dark, and a history of your time dark. Blocking now holds even if Android kills the app. The Control Center switch matches the app icon.",
+ "versionCode": 4,
+ "versionName": "1.1.1",
+ "notes": "The Update button now opens your phone's normal installer. You can also download updates in your browser.",
  "file": "zero-hour.apk",
- "size": 20884000,
- "sha256": "f4988315cb5c02c755b19bdd615a46617a517735676e20351f4e1db896ce334b"
+ "size": 20884912,
+ "sha256": "94786a791af3b7f5f86169ecd836606e850899d0cfc6381b06c50460efc9ac2e"
 }
