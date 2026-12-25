@@ -133,12 +133,14 @@ def survives_being_killed():
     home(); b = clock(); assert a <= b < a + 150, f'timer went from {a} to {b}'
 def comes_back(): back(); expect(A, ON, 5); expect(B, ON, 3); n = times(); assert n == 1, f'history holds {n} stretches, not 1'
 def press_tile():
-    sh('cmd statusbar expand-settings'); time.sleep(1.5)
     w = int(re.findall(r'(\d+)x\d+', sh('wm size'))[-1])
-    for i in range(5): # it may open on a later page
-        if see('^Zero Hour', 3): break
-        sh(f'input swipe {w // 5} 700 {w * 4 // 5} 700 200'); time.sleep(1)
-    tap('^Zero Hour'); shot('tile')
+    for i in range(3): # the panel may open on a later page, and a busy phone can drop a swipe
+        sh('cmd statusbar expand-settings'); time.sleep(2)
+        for j in range(4):
+            if see('^Zero Hour', 2): tap('^Zero Hour'); shot('tile'); return
+            sh(f'input swipe {w // 5} 700 {w * 4 // 5} 700 350'); time.sleep(1.5)
+        sh('cmd statusbar collapse'); time.sleep(2)
+    raise AssertionError('the Zero Hour switch is not in the panel')
 def shut_panel(): sh('cmd statusbar collapse'); time.sleep(1)
 def cuts_a_running_download():
     id = probe(A, stream=True); lines = lambda: len(re.findall(re.escape(f'{A} {id}') + ' line', log()))
