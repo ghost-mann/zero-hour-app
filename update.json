@@ -1,8 +1,8 @@
 {
- "versionCode": 1,
- "versionName": "0.1",
- "notes": "First test version",
+ "versionCode": 2,
+ "versionName": "1.0.0",
+ "notes": "The real app: a futuristic city, live ticks, blocked counts and a Control Center switch.",
  "file": "zero-hour.apk",
- "size": 21129,
- "sha256": "b981d2ce7d93505361e44657a0f1e5496bcb665c0c9ee7cadef47c5d282ea93c"
+ "size": 20869500,
+ "sha256": "f814bd0f49d214e8cf2ce0316dfe0bfc612b9be3916ec67666e076a7416a47e0"
 }
