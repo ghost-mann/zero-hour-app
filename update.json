@@ -1,8 +1,8 @@
 {
- "versionCode": 2,
- "versionName": "1.0.0",
- "notes": "The real app: a futuristic city, live ticks, blocked counts and a Control Center switch.",
+ "versionCode": 3,
+ "versionName": "1.1.0",
+ "notes": "Faster: the switch answers at once. New: a timer while you're dark, and a history of your time dark. Blocking now holds even if Android kills the app. The Control Center switch matches the app icon.",
  "file": "zero-hour.apk",
- "size": 20869500,
- "sha256": "f814bd0f49d214e8cf2ce0316dfe0bfc612b9be3916ec67666e076a7416a47e0"
+ "size": 20884104,
+ "sha256": "3ec42f2e18dabfd1c321b92d08bea88be995d427e7a9c39c21de3c372a0775e3"
 }

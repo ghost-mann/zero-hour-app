@@ -1,15 +1,58 @@
 name: Release
+# Every version is run on each Android it supports. It is only released, and only reaches phones, if all of them pass.
 on:
   push:
-    branches: [main]
-    paths: [zero-hour.apk, update.json, .github/workflows/release.yml]
+    branches: [main, try]
+    paths: [zero-hour.apk, update.json, "test/**", .github/workflows/release.yml]
 permissions:
-  contents: write
-concurrency: release
+  contents: read
+concurrency: release-${{ github.ref }}
 jobs:
+  test:
+    name: Android ${{ matrix.android }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { android: 8, api: 26 }
+          - { android: 10, api: 29 }
+          - { android: 12, api: 31 }
+          - { android: 13, api: 33 }
+          - { android: 14, api: 34 }
+          - { android: 15, api: 35 }
+          - { android: 16, api: 36 }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start Android ${{ matrix.android }}
+        env: { IMG: "system-images;android-${{ matrix.api }};google_apis;x86_64" }
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          yes 2>/dev/null | "$tools/sdkmanager" --licenses >/dev/null || true
+          "$tools/sdkmanager" emulator platform-tools "$IMG" >/dev/null
+          echo no | "$tools/avdmanager" create avd -n t -k "$IMG" -d pixel_5
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 4 > emulator.log 2>&1 &
+      - name: Test
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          test/probe/build.sh probes
+          gh release download --pattern zero-hour.apk --output old.apk
+          python3 -u test/e2e.py --apk zero-hour.apk --old old.apk --probes probes
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "android-${{ matrix.android }}", path: "shots\nemulator.log" }
   release:
+    needs: test
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions: { contents: write }
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

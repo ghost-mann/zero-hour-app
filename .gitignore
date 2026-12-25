@@ -1,0 +1,5 @@
+probes/
+shots/
+*.log
+old.apk
+__pycache__/
