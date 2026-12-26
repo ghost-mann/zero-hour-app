@@ -1,8 +1,8 @@
 {
- "versionCode": 5,
- "versionName": "1.2.0",
- "notes": "A new icon: Eclipse. The Control Center switch and the big button match it.",
+ "versionCode": 6,
+ "versionName": "1.3.0",
+ "notes": "New: schedules, app groups and short breaks. Set up when your apps go dark, tick a whole group at once, and take a break that ends by itself.",
  "file": "zero-hour.apk",
- "size": 20887084,
- "sha256": "364bd291045251c00f5b0fc32ec8e8ec6d561215abb3bc01e772c60e89a8171e"
+ "size": 20942344,
+ "sha256": "922e06b7c51eab64ead0fb7050cf6c96edfb4745a0abd040fa174fa48db0ddbf"
 }

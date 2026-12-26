@@ -72,11 +72,16 @@ def probe(pkg, stream=False):
     m = until(lambda: re.search(re.escape(f'{pkg} {id}') + r' (.*) end', log()), 25)
     return m.group(1) if m else 'no answer from the probe'
 ON, OFF = 'tcp=ok udp=ok dns=ok', 'tcp=no udp=no dns=no'
+def resolves(): return 'PING example.com (' in sh('ping -c1 -W1 example.com', ok=True, t=15)
 def expect(pkg, want, tries=1):
     """Blocking has to hold the first time (tries=1). Getting back online may take the phone a moment."""
     for i in range(tries):
         got = probe(pkg)
         if got == want: return
+        if want == ON and got == 'tcp=ok udp=ok dns=no' and not resolves():
+            # The shell is never blocked. If it can't look up a name either, the phone's own internet is down.
+            print('  the phone itself has no internet, waiting for it', flush=True); assert until(resolves, 90, 3), 'the phone lost its internet'
+            if (got := probe(pkg)) == want: return
         time.sleep(1)
     raise AssertionError(f'{pkg[-1].upper()}: expected {want}, got {got}')
 def dark():
@@ -87,7 +92,7 @@ def pick(name):
     if not see('^Probe$', 1): sh('input text Probe'); time.sleep(1)
     sh('input keyevent 111'); tap(rf'^{name}, '); time.sleep(1.5)
 def go():
-    home(); press(r'^Go dark', r'^Continue$|permission_allow_button|^android:id/button1$|\d+ apps? dark|Every app is dark')
+    home(); press(r'^Go dark( again| now)?$', r'^Continue$|permission_allow_button|^android:id/button1$|\d+ apps? dark|Every app is dark')
     def step():
         for n in screen():
             if n.text == 'Continue' or n.id.endswith('permission_allow_button') or n.id == 'android:id/button1': n.tap(); time.sleep(1); return
@@ -159,12 +164,78 @@ def fits_a_small_phone():
         sh('wm size 720x1280; wm density 320; settings put system font_scale 1.3'); time.sleep(3); home()
         for word in ('History', 'Settings', 'Go dark', 'Choose all'):
             n = see(f'^{word}$'); assert n, f'{word} is missing'; assert 0 <= n.box[0] < n.box[2] <= 720 and n.box[3] <= 1280 and n.box[3] - n.box[1] > 20, f'{word} is cut off: {n.box}'
-        shot('small'); go(); shot('small-dark'); press('^Settings$', '^Colour$'); shot('small-settings'); sh('input keyevent 4'); time.sleep(1); back()
+        shot('small'); press('^Schedules. ', '^Sleep, 22'); press('^Sleep, 22', '^New schedule$'); shot('small-schedule'); n = see('^Save schedule$'); assert n and n.box[3] <= 1280 and n.box[3] - n.box[1] > 20, 'Save schedule is out of reach'
+        press('^Back$', '^Sleep, 22'); press('^Done$', '^Go dark$'); go(); shot('small-dark'); press('^Settings$', '^Colour$'); shot('small-settings'); sh('input keyevent 4'); time.sleep(1); back()
     finally: sh('wm size reset; wm density reset; settings put system font_scale 1.0'); time.sleep(3)
 def monkey():
     sh(f'monkey -p {APP} --pct-syskeys 0 --pct-appswitch 5 --throttle 15 -s 42 1500', t=200, ok=True); sh('settings put system accelerometer_rotation 0; settings put system user_rotation 0'); sh('cmd statusbar collapse; input keyevent 4; input keyevent 3'); time.sleep(2) # it can leave a system panel open
 def fresh():
     sh(f'pm clear {APP}'); home(); press('^Choose apps$', '^Everything is online$', 60); pick('Probe A'); go(); expect(A, OFF)
+# ---- groups, schedules and breaks
+def clock_now(): h, m, s = map(int, sh('date +%H:%M:%S').split(':')); return h * 60 + m, s
+def set_time(which, minute):
+    """Types a time into the phone's own clock dialog."""
+    minute %= 1440; press(rf'^{which} at .*, change$', 'android:id/toggle_mode$'); press('android:id/toggle_mode$', 'android:id/input_hour$')
+    for part, n in (('hour', minute // 60), ('minute', minute % 60)):
+        tap(f'android:id/input_{part}$'); sh('input keyevent 123 67 67 67'); sh(f'input text {n}'); time.sleep(.5)
+    tap('^android:id/button1$'); assert see(f'^{which} at {minute // 60:02}:{minute % 60:02}, change$', 10), f'the dialog did not set {minute}'
+def scroll_to(p):
+    for i in range(6):
+        if (n := see(p, 2)) and n.box[3] - n.box[1] > 20: return n
+        w, h = map(int, re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1]); sh(f'input swipe {w // 2} {h * 6 // 10} {w // 2} {h * 4 // 10} 300'); time.sleep(1)
+    raise AssertionError(f'{p} is nowhere on this sheet')
+def groups():
+    fresh_start(); pick('Probe A'); home(); sh('input keyevent 4'); home()
+    press('^Save as a group$', '^New group$'); press('^Save 1 app$', '^My group, group of 1 app$')
+    shot('group'); press('^My group, group', '^Tap the apps you want to cut off'); press('^My group, group', '^1 app will lose WiFi')
+    press('^Edit groups$', '^Edit My group'); press('^Edit My group', '^Edit group$'); press('^Delete this group$', '^Delete My group'); press('^Delete$', '^My group deleted$')
+    press('^Undo$', '^Edit My group'); press('^Edit My group', '^Edit group$'); press('^Search apps$', '^Search apps$'); sh('input text Probe'); time.sleep(1)
+    tap('^Probe B$'); assert see('^Save 2 apps$'), 'the second app was not added'; shot('group-edit')
+    press('^Back$', '^Save your changes'); assert see('^Save your changes'), 'leaving threw the changes away without asking'; press('^Discard$', '^Edit My group, 1 app$'); press('^Done$', '^Everything is online$')
+    press('^My group, group', '^Tap the apps you want to cut off') # nothing ticked by hand from here on
+def fresh_start():
+    sh(f'pm clear {APP}'); sh('settings put system time_12_24 24'); home(); press('^Choose apps$', '^Everything is online$', 60)
+def allow():
+    def step():
+        for n in screen():
+            if n.id.endswith('permission_allow_button') or n.id == 'android:id/button1': n.tap(); time.sleep(1); return
+        return see('^Schedules$', 1)
+    press('^Continue$', r'permission_allow_button|^android:id/button1$|^Schedules$'); assert until(step, 40), 'never got back to the schedules'
+def schedule_starts_a_killed_app():
+    sh(f'appops set {APP} SCHEDULE_EXACT_ALARM allow', ok=True); time.sleep(1); home()
+    press('^Schedules. Go dark on a schedule', '^Sleep, 22:00 to 06:00$'); press('^Sleep, 22', '^New schedule$'); shot('schedule-edit')
+    m, s = clock_now(); start = m + (2 if s < 25 else 3); set_time('Goes dark', start); set_time('Comes back', start + 30)
+    press('^Save schedule$', '^Android will ask about a VPN$'); allow(); shot('schedules'); assert not dark(), 'went dark before its time'
+    press('^Done$', '^Schedules. Sleep starts today at'); shot('scheduled'); expect(A, ON, 3)
+    # Gone from memory, as after a night of not being used: only the alarm is left to start it. (A force-stop would cancel that too.)
+    sh('input keyevent 3'); time.sleep(3); sh(f'am kill {APP}'); time.sleep(2); assert not sh(f'pidof {APP}', ok=True).strip(), 'the app is still in memory'
+    assert until(dark, 200, 2), 'the schedule never started'; late = (clock_now()[0] - start) % 1440 * 60 + clock_now()[1]; print(f'  started {late} s after its time', flush=True); assert late < 60, f'{late} s late'
+    expect(A, OFF); expect(B, ON); home(); assert see('^Schedules. Sleep ends at'), 'the screen does not say when it ends'; shot('schedule-on')
+def taps_during_a_schedule_are_temporary():
+    pick('Probe B'); time.sleep(2); expect(B, OFF); expect(A, OFF); pick('Probe B'); time.sleep(2); expect(B, ON, 3); expect(A, OFF); home(); sh('input keyevent 4'); home()
+def takes_a_break():
+    home(); press('^Settings$', '^Colour$'); scroll_to('^Shorter break$')
+    for want in (3, 2, 1): press('^Shorter break$', f'^{want} min$')
+    shot('break-length'); sh('input keyevent 4'); time.sleep(1); press('^Take a 1 min break$', '^On a break$'); t = time.time(); time.sleep(1); shot('break')
+    assert until(lambda: not dark(), 5), 'still blocking in a break'; expect(A, ON, 4)
+    sh(f'am crash $(pidof {APP})'); assert until(dark, 100, 1), 'the break never ended'; gone = time.time() - t; assert 45 < gone < 90, f'a 1 min break took {gone:.0f} s'; expect(A, OFF)
+    home(); press('^Take a 1 min break$', '^On a break$'); press('^1 more min$', '^On a break$'); assert (c := clock()) > 60, f'the break did not get longer: {c}'
+    press('^Go dark$|^Go dark now$', '^1 app dark$'); assert until(dark, 10); expect(A, OFF)
+def coming_back_skips_only_this_run():
+    back(); expect(A, ON, 4); home(); assert see('^Schedules. Sleep is skipped until'), 'does not say it is skipped'; shot('skipped')
+    sh(f'am crash $(pidof {APP})', ok=True); time.sleep(4); home(); time.sleep(3); assert not dark(), 'a restart forgot that it was skipped'
+    press('^Schedules. ', '^Resume Sleep$'); press('^Resume Sleep$', '^Running until'); assert until(dark, 10); expect(A, OFF); home()
+def schedule_ends_by_itself():
+    press('^Edit Sleep', '^Edit schedule$'); m, s = clock_now(); set_time('Comes back', m + (2 if s < 25 else 3)); press('^Save schedule$', '^Running until'); assert until(dark, 5); expect(A, OFF); home()
+    press('^Done$', '^1 app dark$'); assert until(lambda: not dark(), 200, 2), 'the schedule never ended'; expect(A, ON, 4); home(); assert see('^Everything is online$'); assert see('^Tap the apps you want to cut off'), 'the schedule changed the hand-ticked apps'
+def follows_the_clock():
+    """A new time zone moves the schedule at once. Uses a zone 12 hours away, where it is the middle of the night if it was the middle of the day."""
+    home(); press('^Schedules. ', '^Edit Sleep'); press('^Edit Sleep', '^Edit schedule$'); m, _ = clock_now(); set_time('Goes dark', m + 11 * 60); set_time('Comes back', m + 13 * 60); press('^Save schedule$', '^Schedules$'); press('^Done$', '^Everything is online$')
+    z = sh('getprop persist.sys.timezone').strip(); off = sh('date +%z').strip(); h = int(off[:3]) + 12; h = h if h <= 14 else h - 24
+    try:
+        sh(f'service call alarm 3 s16 Etc/GMT{-h:+d}'); assert until(dark, 15), 'did not notice the new time zone'; expect(A, OFF)
+    finally: sh(f'service call alarm 3 s16 {z}')
+    assert until(lambda: not dark(), 15), 'did not notice the old time zone was back'
 def survives_a_reboot():
     home(); clock(); time.sleep(62)
     # The way the power menu does it. `adb reboot` is more like pulling the battery: Android 14 can then forget the VPN permission
@@ -195,7 +266,7 @@ if float(sh('cat /proc/uptime').split()[0]) < 240: time.sleep(40) # a phone that
 API = sh('getprop ro.build.version.sdk').strip(); print(f'Android {sh("getprop ro.build.version.release").strip()} (API {API})')
 sh('wm size reset; wm density reset; settings put system font_scale 1.0', ok=True)
 sh('for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done; settings put global hide_error_dialogs 1; settings put secure show_ime_with_hard_keyboard 0; svc power stayon true; input keyevent 82', ok=True); sh('logcat -c; logcat -b crash -c', ok=True)
-plan = [installs, online_first, blocks_the_chosen, leaves_the_rest] + ([survives_update] if o.old else []) + [timer_runs, changes_while_dark, survives_being_killed, comes_back, cuts_a_running_download, tile, frantic_taps, fits_a_small_phone, monkey, fresh]
+plan = [installs, online_first, blocks_the_chosen, leaves_the_rest] + ([survives_update] if o.old else []) + [timer_runs, changes_while_dark, survives_being_killed, comes_back, cuts_a_running_download, tile, frantic_taps, fits_a_small_phone, monkey, groups, schedule_starts_a_killed_app, taps_during_a_schedule_are_temporary, takes_a_break, coming_back_skips_only_this_run, schedule_ends_by_itself, follows_the_clock, fresh]
 plan += [] if o.quick else [survives_a_reboot, outage_is_not_counted]
 if o.only: o.old = None; plan = [installs, online_first, blocks_the_chosen, comes_back] + [globals()[n] for n in o.only.split(',')]
 failed = []
