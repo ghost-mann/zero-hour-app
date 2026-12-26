@@ -161,7 +161,7 @@ def frantic_taps():
 def fits_a_small_phone():
     if dark(): back()
     try:
-        sh('wm size 720x1280; wm density 320; settings put system font_scale 1.3'); time.sleep(3); home()
+        sh('settings put system time_12_24 24; wm size 720x1280; wm density 320; settings put system font_scale 1.3'); time.sleep(3); home()
         for word in ('History', 'Settings', 'Go dark', 'Choose all'):
             n = see(f'^{word}$'); assert n, f'{word} is missing'; assert 0 <= n.box[0] < n.box[2] <= 720 and n.box[3] <= 1280 and n.box[3] - n.box[1] > 20, f'{word} is cut off: {n.box}'
         shot('small'); press('^Schedules. ', '^Sleep, 22'); press('^Sleep, 22', '^New schedule$'); shot('small-schedule'); n = see('^Save schedule$'); assert n and n.box[3] <= 1280 and n.box[3] - n.box[1] > 20, 'Save schedule is out of reach'
@@ -169,6 +169,9 @@ def fits_a_small_phone():
     finally: sh('wm size reset; wm density reset; settings put system font_scale 1.0'); time.sleep(3)
 def monkey():
     sh(f'monkey -p {APP} --pct-syskeys 0 --pct-appswitch 5 --throttle 15 -s 42 1500', t=200, ok=True); sh('settings put system accelerometer_rotation 0; settings put system user_rotation 0'); sh('cmd statusbar collapse; input keyevent 4; input keyevent 3'); time.sleep(2) # it can leave a system panel open
+    # Swiping down from the top, it can also reach the phone's own switches.
+    if sh('settings get global airplane_mode_on').strip() == '1': sh('cmd connectivity airplane-mode disable'); print('  it had turned on airplane mode', flush=True)
+    sh('svc wifi enable; svc data enable', ok=True); assert until(resolves, 60, 2), 'the phone has no internet after the random taps'
 def fresh():
     sh(f'pm clear {APP}'); home(); press('^Choose apps$', '^Everything is online$', 60); pick('Probe A'); go(); expect(A, OFF)
 # ---- groups, schedules and breaks
@@ -191,7 +194,9 @@ def groups():
     press('^Edit groups$', '^Edit My group'); press('^Edit My group', '^Edit group$'); press('^Delete this group$', '^Delete My group'); press('^Delete$', '^My group deleted$')
     press('^Undo$', '^Edit My group'); press('^Edit My group', '^Edit group$'); press('^Search apps$', '^Search apps$'); sh('input text Probe'); time.sleep(1)
     tap('^Probe B$'); assert see('^Save 2 apps$'), 'the second app was not added'; shot('group-edit')
-    press('^Back$', '^Save your changes'); assert see('^Save your changes'), 'leaving threw the changes away without asking'; press('^Discard$', '^Edit My group, 1 app$'); press('^Done$', '^Everything is online$')
+    sh('input keyevent 4'); time.sleep(1.5) # the first closes the keyboard
+    if not see('^Save your changes', 1): sh('input keyevent 4')
+    assert see('^Save your changes'), 'leaving threw the changes away without asking'; press('^Discard$', '^Edit My group, 1 app$'); press('^Done$', '^Everything is online$')
     press('^My group, group', '^Tap the apps you want to cut off') # nothing ticked by hand from here on
 def fresh_start():
     sh(f'pm clear {APP}'); sh('settings put system time_12_24 24'); home(); press('^Choose apps$', '^Everything is online$', 60)
