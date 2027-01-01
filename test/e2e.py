@@ -90,7 +90,7 @@ def dark():
 def pick(name):
     home(); tap('Find an app')
     if not see('^Probe$', 1): sh('input text Probe'); time.sleep(1)
-    sh('input keyevent 111'); tap(rf'^{name}, '); time.sleep(1.5)
+    tap(rf'^{name}, '); time.sleep(1.5) # choosing closes the keyboard; the Escape key can close the app itself on Android 8
 def go():
     home(); press(r'^Go dark( again| now)?$', r'^Continue$|permission_allow_button|^android:id/button1$|\d+ apps? dark|Every app is dark')
     def step():
@@ -103,6 +103,11 @@ def back(): home(); press('^Come back online$', '^Everything is online$'); asser
 def clock():
     n = until(lambda: next((n for n in screen() if re.fullmatch(r'(\d+ d )?\d+:\d\d:\d\d', n.text)), None), 25); assert n, 'no timer on screen'
     p = [int(x) for x in re.findall(r'\d+', n.text)]; return p[-3] * 3600 + p[-2] * 60 + p[-1]
+def crash():
+    sh(f'am crash $(pidof -s {APP})', ok=True)
+    # Android 8 keeps a crashed app frozen behind a "has stopped" box until somebody closes it.
+    # In the background, so that what follows still happens straight after the crash.
+    if int(API) < 28: threading.Timer(1, lambda: sh('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS', ok=True)).start()
 def times():
     """Opens History and reads how many stretches it holds."""
     home(); press('^Time dark$', '^Today$|Go dark once')
@@ -120,6 +125,13 @@ def installs():
 def online_first(): expect(A, ON, 5); expect(B, ON, 3)
 def blocks_the_chosen(): pick('Probe A'); go(); expect(A, OFF)
 def leaves_the_rest(): expect(B, ON)
+def returns_without_the_keyboard():
+    """After a search, coming back from another app must show the big switch, not the keyboard over it."""
+    def away_and_back():
+        pick('Probe B'); time.sleep(1); sh(f'am start -n {A}/probe.Probe'); time.sleep(2); home(); time.sleep(2)
+        return 'mInputShown=true' in sh('dumpsys input_method')
+    came = [away_and_back() for i in range(2)] # twice, so Probe B ends up as it was
+    assert not any(came), 'the keyboard came back and hides the switch'
 def survives_update():
     adb('install', '-r', o.apk, t=180)
     # Android stops the app to replace it, so apps are online for about a second. That is why the app won't update itself while dark.
@@ -133,7 +145,7 @@ def changes_while_dark():
 def survives_being_killed():
     home(); a = clock()
     for i in range(3):
-        sh(f'am crash $(pidof {APP})'); expect(A, OFF) # straight away: nothing may slip out while the app restarts
+        crash(); expect(A, OFF) # straight away: nothing may slip out while the app restarts
     expect(B, ON); assert until(lambda: sh(f'pidof {APP}', ok=True).strip(), 20), 'the app did not come back by itself'
     home(); b = clock(); assert a <= b < a + 150, f'timer went from {a} to {b}'
 def comes_back(): back(); expect(A, ON, 5); expect(B, ON, 3); n = times(); assert n == 1, f'history holds {n} stretches, not 1'
@@ -147,6 +159,14 @@ def press_tile():
         sh('cmd statusbar collapse'); time.sleep(2)
     raise AssertionError('the Zero Hour switch is not in the panel')
 def shut_panel(): sh('cmd statusbar collapse'); time.sleep(1)
+def lets_go_at_once():
+    """Nothing is trying to connect, so no packet comes along to end the blocker's wait."""
+    sh(f'am force-stop {A}'); home(); n = see('^Go dark$'); assert n, 'no switch on screen'; switch = f'input tap {(n.box[0] + n.box[2]) // 2} {(n.box[1] + n.box[3]) // 2}'
+    for wait in (1.6, 2.2, 2.8, 3.4):
+        sh(switch); assert until(dark, 15, .1), 'never went dark'; time.sleep(wait) # the switch ignores taps while the screen is changing
+        sh(switch); t = time.time(); assert until(lambda: not dark(), 20, .1), 'still cut off 20 s after coming back online'
+        gone = time.time() - t; assert gone < 2, f'still cut off {gone:.0f} s after coming back online'; time.sleep(2)
+    assert see('^Everything is online$')
 def cuts_a_running_download():
     id = probe(A, stream=True); lines = lambda: len(re.findall(re.escape(f'{A} {id}') + ' line', log()))
     assert until(lambda: lines() > 4, 20), 'the download never started'
@@ -213,7 +233,7 @@ def schedule_starts_a_killed_app():
     press('^Save schedule$', '^Android will ask about a VPN$'); allow(); shot('schedules'); assert not dark(), 'went dark before its time'
     press('^Done$', '^Schedules. Sleep starts today at'); shot('scheduled'); expect(A, ON, 3)
     # Gone from memory, as after a night of not being used: only the alarm is left to start it. (A force-stop would cancel that too.)
-    sh('input keyevent 3'); time.sleep(3); sh(f'am kill {APP}'); time.sleep(2); assert not sh(f'pidof {APP}', ok=True).strip(), 'the app is still in memory'
+    sh('input keyevent 3'); time.sleep(3); sh(f'am kill --user 0 {APP}'); time.sleep(2); assert not sh(f'pidof {APP}', ok=True).strip(), 'the app is still in memory'
     assert until(dark, 200, 2), 'the schedule never started'; late = (clock_now()[0] - start) % 1440 * 60 + clock_now()[1]; print(f'  started {late} s after its time', flush=True); assert late < 60, f'{late} s late'
     expect(A, OFF); expect(B, ON); home(); assert see('^Schedules. Sleep ends at'), 'the screen does not say when it ends'; shot('schedule-on')
 def taps_during_a_schedule_are_temporary():
@@ -223,23 +243,28 @@ def takes_a_break():
     for want in (3, 2, 1): press('^Shorter break$', f'^{want} min$')
     shot('break-length'); sh('input keyevent 4'); time.sleep(1); press('^Take a 1 min break$', '^On a break$'); t = time.time(); time.sleep(1); shot('break')
     assert until(lambda: not dark(), 5), 'still blocking in a break'; expect(A, ON, 4)
-    sh(f'am crash $(pidof {APP})'); assert until(dark, 100, 1), 'the break never ended'; gone = time.time() - t; assert 45 < gone < 90, f'a 1 min break took {gone:.0f} s'; expect(A, OFF)
+    crash(); assert until(dark, 100, 1), 'the break never ended'; gone = time.time() - t; assert 45 < gone < 90, f'a 1 min break took {gone:.0f} s'; expect(A, OFF)
     home(); press('^Take a 1 min break$', '^On a break$'); press('^1 more min$', '^On a break$'); assert (c := clock()) > 60, f'the break did not get longer: {c}'
     press('^Go dark$|^Go dark now$', '^1 app dark$'); assert until(dark, 10); expect(A, OFF)
 def coming_back_skips_only_this_run():
     back(); expect(A, ON, 4); home(); assert see('^Schedules. Sleep is skipped until'), 'does not say it is skipped'; shot('skipped')
-    sh(f'am crash $(pidof {APP})', ok=True); time.sleep(4); home(); time.sleep(3); assert not dark(), 'a restart forgot that it was skipped'
+    crash(); time.sleep(4); home(); time.sleep(3); assert not dark(), 'a restart forgot that it was skipped'
     press('^Schedules. ', '^Resume Sleep$'); press('^Resume Sleep$', '^Running until'); assert until(dark, 10); expect(A, OFF); home()
 def schedule_ends_by_itself():
     press('^Edit Sleep', '^Edit schedule$'); m, s = clock_now(); set_time('Comes back', m + (2 if s < 25 else 3)); press('^Save schedule$', '^Running until'); assert until(dark, 5); expect(A, OFF); home()
     press('^Done$', '^1 app dark$'); assert until(lambda: not dark(), 200, 2), 'the schedule never ended'; expect(A, ON, 4); home(); assert see('^Everything is online$'); assert see('^Tap the apps you want to cut off'), 'the schedule changed the hand-ticked apps'
+def set_zone(z):
+    for su in ('', 'su 0 '): # Android 8 only lets root change it
+        sh(f'{su}service call alarm 3 s16 {z}', ok=True)
+        if until(lambda: sh('getprop persist.sys.timezone').strip() == z, 3): return
+    raise AssertionError(f'could not set the time zone to {z}')
 def follows_the_clock():
     """A new time zone moves the schedule at once. Uses a zone 12 hours away, where it is the middle of the night if it was the middle of the day."""
     home(); press('^Schedules. ', '^Edit Sleep'); press('^Edit Sleep', '^Edit schedule$'); m, _ = clock_now(); set_time('Goes dark', m + 11 * 60); set_time('Comes back', m + 13 * 60); press('^Save schedule$', '^Schedules$'); press('^Done$', '^Everything is online$')
     z = sh('getprop persist.sys.timezone').strip(); off = sh('date +%z').strip(); h = int(off[:3]) + 12; h = h if h <= 14 else h - 24
     try:
-        sh(f'service call alarm 3 s16 Etc/GMT{-h:+d}'); assert until(dark, 15), 'did not notice the new time zone'; expect(A, OFF)
-    finally: sh(f'service call alarm 3 s16 {z}')
+        set_zone(f'Etc/GMT{-h:+d}'); assert until(dark, 15), 'did not notice the new time zone'; expect(A, OFF)
+    finally: set_zone(z)
     assert until(lambda: not dark(), 15), 'did not notice the old time zone was back'
 def survives_a_reboot():
     home(); clock(); time.sleep(62)
@@ -271,7 +296,7 @@ if float(sh('cat /proc/uptime').split()[0]) < 240: time.sleep(40) # a phone that
 API = sh('getprop ro.build.version.sdk').strip(); print(f'Android {sh("getprop ro.build.version.release").strip()} (API {API})')
 sh('wm size reset; wm density reset; settings put system font_scale 1.0', ok=True)
 sh('for s in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $s 0; done; settings put global hide_error_dialogs 1; settings put secure show_ime_with_hard_keyboard 0; svc power stayon true; input keyevent 82', ok=True); sh('logcat -c; logcat -b crash -c', ok=True)
-plan = [installs, online_first, blocks_the_chosen, leaves_the_rest] + ([survives_update] if o.old else []) + [timer_runs, changes_while_dark, survives_being_killed, comes_back, cuts_a_running_download, tile, frantic_taps, fits_a_small_phone, monkey, groups, schedule_starts_a_killed_app, taps_during_a_schedule_are_temporary, takes_a_break, coming_back_skips_only_this_run, schedule_ends_by_itself, follows_the_clock, fresh]
+plan = [installs, online_first, blocks_the_chosen, leaves_the_rest] + ([survives_update] if o.old else []) + [returns_without_the_keyboard, timer_runs, changes_while_dark, survives_being_killed, comes_back, lets_go_at_once, cuts_a_running_download, tile, frantic_taps, fits_a_small_phone, monkey, groups, schedule_starts_a_killed_app, taps_during_a_schedule_are_temporary, takes_a_break, coming_back_skips_only_this_run, schedule_ends_by_itself, follows_the_clock, fresh]
 plan += [] if o.quick else [survives_a_reboot, outage_is_not_counted]
 if o.only: o.old = None; plan = [installs, online_first, blocks_the_chosen, comes_back] + [globals()[n] for n in o.only.split(',')]
 failed = []
