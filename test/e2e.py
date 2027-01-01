@@ -90,7 +90,16 @@ def dark():
 def pick(name):
     home(); tap('Find an app')
     if not see('^Probe$', 1): sh('input text Probe'); time.sleep(1)
-    tap(rf'^{name}, '); time.sleep(1.5) # choosing closes the keyboard; the Escape key can close the app itself on Android 8
+    time.sleep(1.5) # the list slides up for the keyboard; a tap on the way would miss
+    was = tap(rf'^{name}, ').desc
+    for i in range(2):
+        if until(lambda: (n := see(rf'^{name}, ', 2)) and n.desc != was, 4): break
+        # The keyboard's own first-use tips can lie over the apps. Closing it takes them away.
+        if 'mInputShown=true' in sh('dumpsys input_method'): sh('input keyevent 4'); time.sleep(1)
+        tap(rf'^{name}, ')
+    else: assert see(rf'^{name}, ').desc != was, f'tapping {name} did nothing'
+    # Choosing closes the keyboard since 1.3.0. In older versions it stays, over the switch. Back closes it, but would leave the app if it were gone.
+    if 'mInputShown=true' in sh('dumpsys input_method'): sh('input keyevent 4'); time.sleep(1)
 def go():
     home(); press(r'^Go dark( again| now)?$', r'^Continue$|permission_allow_button|^android:id/button1$|\d+ apps? dark|Every app is dark')
     def step():
@@ -127,6 +136,10 @@ def blocks_the_chosen(): pick('Probe A'); go(); expect(A, OFF)
 def leaves_the_rest(): expect(B, ON)
 def returns_without_the_keyboard():
     """After a search, coming back from another app must show the big switch, not the keyboard over it."""
+    home(); tap('Find an app')
+    if not see('^Probe$', 1): sh('input text Probe')
+    time.sleep(2); n = see('^Probe B, '); tall = int(re.findall(r'x(\d+)', sh('wm size'))[-1])
+    assert n and n.box[3] < tall * .65, f'the results stay behind the keyboard: Probe B is at {n and n.box}'
     def away_and_back():
         pick('Probe B'); time.sleep(1); sh(f'am start -n {A}/probe.Probe'); time.sleep(2); home(); time.sleep(2)
         return 'mInputShown=true' in sh('dumpsys input_method')
